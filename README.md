@@ -168,3 +168,7 @@ The tasks, policy and prompts didn't change between runs. Both files share setup
   [Evaluating Large Language Models Trained on Code](https://arxiv.org/abs/2107.03374)
 - `pass^k` for agents: Yao et al., 2024,
   [tau-bench](https://arxiv.org/abs/2406.12045)
+
+## License
+
+[MIT](LICENSE)
