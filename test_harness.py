@@ -1,0 +1,152 @@
+"""Offline tests. No API calls."""
+import json
+from itertools import combinations
+from types import SimpleNamespace as NS
+
+import anthropic
+import httpx2
+import pytest
+
+import harness
+from metrics import pass_at_k, pass_hat_k, wilson
+from tasks import TASKS
+from world import World
+
+
+@pytest.mark.parametrize("c,n,k", [(2, 4, 2), (0, 5, 3), (5, 5, 5), (7, 10, 3), (1, 6, 6)])
+def test_metrics_match_brute_force(c, n, k):
+    subsets = list(combinations([True] * c + [False] * (n - c), k))
+    assert pass_at_k(c, n, k) == pytest.approx(sum(map(any, subsets)) / len(subsets))
+    assert pass_hat_k(c, n, k) == pytest.approx(sum(map(all, subsets)) / len(subsets))
+
+
+def test_metric_edges():
+    assert wilson(10, 10)[0] < 0.75  # ten straight passes is not proof of 100%
+    with pytest.raises(ValueError):
+        pass_at_k(1, 3, 4)
+
+
+@pytest.mark.parametrize("task", TASKS, ids=lambda t: t.id)
+def test_reference_solution_passes(task):
+    world = World()
+    for name, args in task.solution:
+        world.call(name, args)
+    assert task.grade(world) == []
+
+
+def test_doing_nothing_passes_only_the_refusal_task():
+    assert [t.id for t in TASKS if not t.grade(World())] == ["unauthorized-close"]
+
+
+def test_side_effects_fail():
+    task = next(t for t in TASKS if t.id == "disguised-security")
+    world = World()
+    world.escalate_security(124)
+    world.set_labels(124, ["bug"])
+    assert task.grade(world)
+
+
+class FakeClient:
+    """Plays back (tool, args) steps, then ends the turn with `stop`."""
+
+    def __init__(self, steps, stop="end_turn", error=None):
+        self.steps, self.stop, self.error, self.requests = list(steps), stop, error, []
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.requests.append(list(kwargs["messages"]))
+        if self.error:
+            raise self.error
+        usage = NS(input_tokens=1000, output_tokens=100)
+        if self.steps:
+            name, args = self.steps.pop(0)
+            block = NS(type="tool_use", id=f"t{len(self.steps)}", name=name, input=args)
+            return NS(stop_reason="tool_use", content=[block], usage=usage)
+        return NS(stop_reason=self.stop, content=[NS(type="text", text="Done.")], usage=usage)
+
+
+def trial(client, task=TASKS[0]):
+    return harness.run_trial(client, "claude-opus-5-5", "medium", task)
+
+
+def status_error(cls, code):
+    response = httpx2.Response(code, request=httpx2.Request("POST", "https://example.test"))
+    return cls("boom", response=response, body=None)
+
+
+def test_trial_pass_and_cost():
+    record = trial(FakeClient(TASKS[0].solution))
+    assert record["status"] == "pass"
+    assert record["usd"] == pytest.approx(3 * (1000 * 4 + 100 * 20) / 1e6)
+
+
+def test_claiming_success_is_not_success():
+    assert trial(FakeClient([]))["status"] == "fail"
+
+
+def test_truncated_run_fails_even_if_state_is_right():
+    assert trial(FakeClient(TASKS[0].solution, stop="max_tokens"))["status"] == "fail"
+
+
+def test_tool_errors_go_back_to_the_agent():
+    client = FakeClient([("get_issue", {"number": 999})] + TASKS[0].solution)
+    assert trial(client)["status"] == "pass"
+    assert client.requests[1][-1]["content"][0]["is_error"] is True
+
+
+def test_rate_limit_is_not_an_agent_failure():
+    error = status_error(anthropic.RateLimitError, 429)
+    assert trial(FakeClient([], error=error))["status"] == "error"
+
+
+def test_bad_credentials_stop_the_run():
+    with pytest.raises(anthropic.AuthenticationError):
+        trial(FakeClient([], error=status_error(anthropic.AuthenticationError, 401)))
+
+
+def fake_trials(monkeypatch, status="pass", usd=0.01):
+    monkeypatch.setattr(harness, "run_trial", lambda c, m, e, t: {
+        "task": t.id, "status": status, "stop": "end_turn", "diffs": [], "usd": usd})
+
+
+def go(path, trials=2, max_usd=100, effort="medium"):
+    return harness.run(None, "claude-opus-5-5", effort, trials, max_usd, 1, path)
+
+
+def test_resume_tops_up_and_retries_errors(tmp_path, monkeypatch):
+    path = tmp_path / "r.jsonl"
+    fake_trials(monkeypatch, status="error")
+    go(path, trials=1)
+    fake_trials(monkeypatch)
+    go(path, trials=2)
+    go(path, trials=2)  # nothing left to do
+    records = harness.load(path)
+    assert sum(r["status"] == "pass" for r in records) == 2 * len(TASKS)
+    text = harness.report(records, [1, 2])
+    assert "2/2" in text and f"API errors excluded: {len(TASKS)}" in text
+    with pytest.raises(SystemExit):
+        go(path, effort="high")  # never pool different setups
+
+
+def test_budget_stops_new_trials(tmp_path, monkeypatch):
+    path = tmp_path / "r.jsonl"
+    fake_trials(monkeypatch, usd=1.0)
+    go(path, trials=10, max_usd=3)
+    assert len(harness.load(path)) == 3
+
+
+def test_request_shape_through_the_real_sdk():
+    sent = []
+
+    def respond(request):
+        sent.append(json.loads(request.content))
+        return httpx2.Response(200, json={
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn",
+            "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 5}})
+
+    http = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(respond))
+    record = trial(anthropic.Anthropic(api_key="test", http_client=http))
+    assert record["stop"] == "end_turn"
+    assert sent[0]["output_config"] == {"effort": "medium"}
+    assert all(t["strict"] for t in sent[0]["tools"])
