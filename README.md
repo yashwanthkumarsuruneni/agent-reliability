@@ -142,7 +142,7 @@ use a new `--out` file.
 
 ## How the experiment was run
 
-Nothing was dropped or rerun selectively:
+All Claude trials are included, and none were rerun selectively:
 
 1. One Opus 5.5 trial per task as a pilot. All seven passed.
 2. Ten Haiku 5.5 trials per task, chosen next because the tasks looked easy for Opus.
@@ -150,6 +150,10 @@ Nothing was dropped or rerun selectively:
 
 The tasks, policy and prompts didn't change between runs. Both files share setup hash
 `4ad74d314a8e`. No trials were lost to API errors.
+
+A comparison with two local models was also started, then stopped early and left out. At that point
+Qwen3 1.7B had passed 0 of 37 trials and Qwen3 8B 0 of 7. Those records and the code changes for
+local models weren't kept, so these counts can't be reproduced from this repo.
 
 ## Files
 
