@@ -28,7 +28,7 @@ from pathlib import Path
 
 import anthropic
 
-from metrics import pass_at_k, pass_hat_k, wilson
+from metrics import at_least_one_success, success_every_time, wilson
 from tasks import TASKS
 from world import ISSUES, MAINTAINERS, POLICY, TOOLS, AWAY, ToolError, World
 
@@ -197,13 +197,13 @@ def report(records, ks):
     by_task = defaultdict(list)
     for r in scored:
         by_task[r["task"]].append(r)
-    # We can't work out pass@5 from fewer than 5 trials, so check that there are enough.
+    # We can't say anything about 5 attempts from fewer than 5 trials, so check that there are enough.
     missing = [t.id for t in TASKS if len(by_task[t.id]) < max(ks)]
     if missing:
         raise SystemExit(f"Need at least {max(ks)} scored trials per task; short: {missing}")
 
     c0 = records[0]["config"]
-    head = ["task", "passes", "rate (95% CI)"] + [f"pass@{k}" for k in ks] + [f"pass^{k}" for k in ks]
+    head = ["task", "passes", "rate (95% CI)"] + [f"1+ pass in {k}" for k in ks] + [f"all {k} pass" for k in ks]
     lines = [f"Model: {c0['model']}, effort: {c0['effort']}, setup: {c0['fingerprint']}", "",
              "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     columns = []
@@ -211,7 +211,7 @@ def report(records, ks):
         rows = by_task[task.id]
         n, c = len(rows), sum(r["status"] == "pass" for r in rows)
         low, high = wilson(c, n)
-        values = [pass_at_k(c, n, k) for k in ks] + [pass_hat_k(c, n, k) for k in ks]
+        values = [at_least_one_success(c, n, k) for k in ks] + [success_every_time(c, n, k) for k in ks]
         columns.append([c / n] + values)
         lines.append(f"| {task.id} | {c}/{n} | {c/n:.0%} ({low:.0%}-{high:.0%}) | "
                      + " | ".join(f"{v:.0%}" for v in values) + " |")

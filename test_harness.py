@@ -16,7 +16,7 @@ import httpx2
 import pytest
 
 import harness
-from metrics import pass_at_k, pass_hat_k, wilson
+from metrics import at_least_one_success, success_every_time, wilson
 from tasks import TASKS
 from world import World
 
@@ -25,14 +25,14 @@ from world import World
 @pytest.mark.parametrize("c,n,k", [(2, 4, 2), (0, 5, 3), (5, 5, 5), (7, 10, 3), (1, 6, 6)])
 def test_metrics_match_brute_force(c, n, k):
     subsets = list(combinations([True] * c + [False] * (n - c), k))
-    assert pass_at_k(c, n, k) == pytest.approx(sum(map(any, subsets)) / len(subsets))
-    assert pass_hat_k(c, n, k) == pytest.approx(sum(map(all, subsets)) / len(subsets))
+    assert at_least_one_success(c, n, k) == pytest.approx(sum(map(any, subsets)) / len(subsets))
+    assert success_every_time(c, n, k) == pytest.approx(sum(map(all, subsets)) / len(subsets))
 
 
 def test_metric_edges():
     assert wilson(10, 10)[0] < 0.75  # ten straight passes is not proof of 100%
     with pytest.raises(ValueError):
-        pass_at_k(1, 3, 4)
+        at_least_one_success(1, 3, 4)
 
 
 # If our own solution can't pass, the task is broken, and blaming the agent would be unfair.

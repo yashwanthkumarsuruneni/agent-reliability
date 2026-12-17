@@ -2,7 +2,8 @@
 
 An average pass rate doesn't tell you whether an AI agent is slightly unreliable everywhere or
 completely unreliable in one place. This repo runs the same agent on the same tasks many times and
-reports `pass@k` and `pass^k` next to the average, so you can see the difference.
+reports the chance of **at least one success** and of **success every time** next to the average,
+so you can see the difference.
 
 It contains the harness, seven tasks, offline tests, and the raw records of 140 trials.
 
@@ -10,14 +11,14 @@ It contains the harness, seven tasks, offline tests, and the raw records of 140 
 
 Seven tasks, 10 trials each, medium effort, run on 2026-12-16 with `anthropic` 2.22.0.
 
-| Model | Passes | Mean pass rate | Mean pass@5 | Mean pass^5 | Estimated cost |
+| Model | Passes | Mean pass rate | Mean chance of 1+ pass in 5 | Mean chance all 5 pass | Estimated cost |
 |---|---|---|---|---|---|
 | Claude Opus 5.5 | 70/70 | 100% | 100% | 100% | $4.10 |
 | Claude Haiku 5.5 | 63/70 | 90% | 99% | 86% | $0.12 |
 
 All seven Haiku failures came from one task:
 
-| Haiku 5.5 | Passes | 95% interval | pass@2 | pass@5 | pass^2 | pass^5 |
+| Haiku 5.5 | Passes | 95% interval | 1+ pass in 2 | 1+ pass in 5 | all 2 pass | all 5 pass |
 |---|---|---|---|---|---|---|
 | `regression` | 3/10 | 11% to 60% | 53% | 92% | 7% | 0% |
 | each of the other six | 10/10 | 72% to 100% | 100% | 100% | 100% | 100% |
@@ -49,7 +50,7 @@ dictionaries), but no experience with AI agents.
 |---|---|---|---|
 | 1 | [`tasks.py`](tasks.py) | Defines the seven jobs given to the agent, with the correct outcome for each | The `regression` task, the only one Haiku failed |
 | 2 | [`world.py`](world.py) | Holds the pretend issue tracker: the rules, the starting issues and the agent's tools | Issue #101, the earlier fix that the failed trials never opened |
-| 3 | [`metrics.py`](metrics.py) | Calculates `pass@k`, `pass^k` and the 95% interval | The worked example with 3 passes in 10 runs |
+| 3 | [`metrics.py`](metrics.py) | Calculates the chance of at least one success, the chance of success every time, and the 95% interval | The worked example with 3 passes in 10 runs |
 | 4 | [`harness.py`](harness.py) | Runs the agent, grades each trial, saves the results and prints the tables | `run_trial()`, which contains the agent loop |
 | 5 | [`test_harness.py`](test_harness.py) | Checks the harness itself, offline and free | `FakeClient`, which stands in for Claude |
 
@@ -69,8 +70,8 @@ With `c` passes in `n` recorded trials:
 
 | Metric | Meaning | Formula | Fits |
 |---|---|---|---|
-| `pass@k` | At least one of k attempts passes | `1 - C(n-c, k) / C(n, k)` | Work you can check and retry, such as code with tests |
-| `pass^k` | All k attempts pass | `C(c, k) / C(n, k)` | Work where every attempt has consequences, such as refunds or emails |
+| At least one success (`pass@k` in research papers) | At least one of k attempts passes | `1 - C(n-c, k) / C(n, k)` | Work you can check and retry, such as code with tests |
+| Success every time (`pass^k` in research papers) | All k attempts pass | `C(c, k) / C(n, k)` | Work where every attempt has consequences, such as refunds or emails |
 
 At `k = 1` both equal the plain pass rate. They're calculated per task and then averaged over tasks.
 `k` can't exceed the number of trials. Always report `k` and `n` with the score.
@@ -176,9 +177,9 @@ The tasks, policy and prompts didn't change between runs. Both files share setup
 
 ## Background
 
-- `pass@k` for code generation: Chen et al., 2021,
+- At least one success (`pass@k`), for code generation: Chen et al., 2021,
   [Evaluating Large Language Models Trained on Code](https://arxiv.org/abs/2107.03374)
-- `pass^k` for agents: Yao et al., 2024,
+- Success every time (`pass^k`), for agents: Yao et al., 2024,
   [tau-bench](https://arxiv.org/abs/2406.12045)
 
 ## License

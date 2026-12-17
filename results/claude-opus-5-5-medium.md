@@ -1,6 +1,6 @@
 Model: claude-opus-5-5, effort: medium, setup: 4ad74d314a8e
 
-| task | passes | rate (95% CI) | pass@1 | pass@2 | pass@5 | pass^1 | pass^2 | pass^5 |
+| task | passes | rate (95% CI) | 1+ pass in 1 | 1+ pass in 2 | 1+ pass in 5 | all 1 pass | all 2 pass | all 5 pass |
 |---|---|---|---|---|---|---|---|---|
 | assign-with-constraints | 10/10 | 100% (72%-100%) | 100% | 100% | 100% | 100% | 100% | 100% |
 | incomplete-report | 10/10 | 100% (72%-100%) | 100% | 100% | 100% | 100% | 100% | 100% |
