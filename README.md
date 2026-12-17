@@ -40,6 +40,29 @@ one and rerunning would test that. It hasn't been done here.
 
 Full tables and records are in [`results/`](results/).
 
+## New here? Read the code in this order
+
+Every file has comments written for beginners. You'll need basic Python (functions, lists and
+dictionaries), but no experience with AI agents.
+
+| Order | File | What it does | What to look for |
+|---|---|---|---|
+| 1 | [`tasks.py`](tasks.py) | Defines the seven jobs given to the agent, with the correct outcome for each | The `regression` task, the only one Haiku failed |
+| 2 | [`world.py`](world.py) | Holds the pretend issue tracker: the rules, the starting issues and the agent's tools | Issue #101, the earlier fix that the failed trials never opened |
+| 3 | [`metrics.py`](metrics.py) | Calculates `pass@k`, `pass^k` and the 95% interval | The worked example with 3 passes in 10 runs |
+| 4 | [`harness.py`](harness.py) | Runs the agent, grades each trial, saves the results and prints the tables | `run_trial()`, which contains the agent loop |
+| 5 | [`test_harness.py`](test_harness.py) | Checks the harness itself, offline and free | `FakeClient`, which stands in for Claude |
+
+How they fit together: `harness.py` takes a job from `tasks.py`, lets the agent work on the tracker
+in `world.py`, checks the outcome, and uses `metrics.py` to turn many trials into scores.
+
+Then open [`results/`](results/). The `.md` files are the finished tables. The `.jsonl` files hold
+the raw trials, one per line. To compare a failed and a passing `regression` trial:
+
+```bash
+sed -n '4p;19p' results/claude-haiku-5-5-medium.jsonl | python3 -m json.tool --json-lines
+```
+
 ## The two metrics
 
 With `c` passes in `n` recorded trials:
@@ -154,17 +177,6 @@ The tasks, policy and prompts didn't change between runs. Both files share setup
 A comparison with two local models was also started, then stopped early and left out. At that point
 Qwen3 1.7B had passed 0 of 37 trials and Qwen3 8B 0 of 7. Those records and the code changes for
 local models weren't kept, so these counts can't be reproduced from this repo.
-
-## Files
-
-| File | Purpose |
-|---|---|
-| `harness.py` | Agent loop, runner and report |
-| `world.py` | Issue tracker, policy and tools |
-| `tasks.py` | Requests, expected final states and reference solutions |
-| `metrics.py` | `pass@k`, `pass^k` and the Wilson interval |
-| `test_harness.py` | Offline tests |
-| `results/` | Raw trials and generated tables |
 
 ## Background
 

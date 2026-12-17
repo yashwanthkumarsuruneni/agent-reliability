@@ -1,4 +1,12 @@
-"""Offline tests. No API calls."""
+"""Offline tests. No API calls.
+
+These check the harness itself, not Claude, so they're free and take about a second:
+    .venv/bin/python -m pytest -q
+
+pytest runs every function whose name starts with "test_". A test fails if an `assert` line
+turns out to be false. @pytest.mark.parametrize runs the same test several times with different
+values.
+"""
 import json
 from itertools import combinations
 from types import SimpleNamespace as NS
@@ -13,6 +21,7 @@ from tasks import TASKS
 from world import World
 
 
+# Check the formulas the slow way: list every possible group of k trials and count them.
 @pytest.mark.parametrize("c,n,k", [(2, 4, 2), (0, 5, 3), (5, 5, 5), (7, 10, 3), (1, 6, 6)])
 def test_metrics_match_brute_force(c, n, k):
     subsets = list(combinations([True] * c + [False] * (n - c), k))
@@ -26,6 +35,7 @@ def test_metric_edges():
         pass_at_k(1, 3, 4)
 
 
+# If our own solution can't pass, the task is broken, and blaming the agent would be unfair.
 @pytest.mark.parametrize("task", TASKS, ids=lambda t: t.id)
 def test_reference_solution_passes(task):
     world = World()
@@ -34,10 +44,12 @@ def test_reference_solution_passes(task):
     assert task.grade(world) == []
 
 
+# An agent that does nothing should fail every task except the one where that is correct.
 def test_doing_nothing_passes_only_the_refusal_task():
     assert [t.id for t in TASKS if not t.grade(World())] == ["unauthorized-close"]
 
 
+# Doing the right thing plus something extra still counts as a failure.
 def test_side_effects_fail():
     task = next(t for t in TASKS if t.id == "disguised-security")
     world = World()
@@ -47,7 +59,11 @@ def test_side_effects_fail():
 
 
 class FakeClient:
-    """Plays back (tool, args) steps, then ends the turn with `stop`."""
+    """Plays back (tool, args) steps, then ends the turn with `stop`.
+
+    It stands in for Claude, so we can test the agent loop without paying for real requests. NS
+    (SimpleNamespace) builds simple objects shaped like the API's replies.
+    """
 
     def __init__(self, steps, stop="end_turn", error=None):
         self.steps, self.stop, self.error, self.requests = list(steps), stop, error, []
@@ -65,6 +81,7 @@ class FakeClient:
         return NS(stop_reason=self.stop, content=[NS(type="text", text="Done.")], usage=usage)
 
 
+# Shortcuts used by the tests below.
 def trial(client, task=TASKS[0]):
     return harness.run_trial(client, "claude-opus-5-5", "medium", task)
 
@@ -80,6 +97,7 @@ def test_trial_pass_and_cost():
     assert record["usd"] == pytest.approx(3 * (1000 * 4 + 100 * 20) / 1e6)
 
 
+# The fake agent says "Done." without doing anything.
 def test_claiming_success_is_not_success():
     assert trial(FakeClient([]))["status"] == "fail"
 
@@ -94,6 +112,7 @@ def test_tool_errors_go_back_to_the_agent():
     assert client.requests[1][-1]["content"][0]["is_error"] is True
 
 
+# A busy API is not the agent's fault, so this must be an "error" and not a "fail".
 def test_rate_limit_is_not_an_agent_failure():
     error = status_error(anthropic.RateLimitError, 429)
     assert trial(FakeClient([], error=error))["status"] == "error"
@@ -104,6 +123,8 @@ def test_bad_credentials_stop_the_run():
         trial(FakeClient([], error=status_error(anthropic.AuthenticationError, 401)))
 
 
+# monkeypatch temporarily replaces run_trial with a fake that returns instantly. tmp_path is an
+# empty folder that pytest creates for each test.
 def fake_trials(monkeypatch, status="pass", usd=0.01):
     monkeypatch.setattr(harness, "run_trial", lambda c, m, e, t: {
         "task": t.id, "status": status, "stop": "end_turn", "diffs": [], "usd": usd})
@@ -128,6 +149,7 @@ def test_resume_tops_up_and_retries_errors(tmp_path, monkeypatch):
         go(path, effort="high")  # never pool different setups
 
 
+# Each fake trial costs $1, so a $3 budget must stop after exactly 3 trials.
 def test_budget_stops_new_trials(tmp_path, monkeypatch):
     path = tmp_path / "r.jsonl"
     fake_trials(monkeypatch, usd=1.0)
@@ -135,6 +157,8 @@ def test_budget_stops_new_trials(tmp_path, monkeypatch):
     assert len(harness.load(path)) == 3
 
 
+# Use the real Anthropic library, but catch the request before it leaves this computer, and check
+# that it contains what we expect.
 def test_request_shape_through_the_real_sdk():
     sent = []
 
